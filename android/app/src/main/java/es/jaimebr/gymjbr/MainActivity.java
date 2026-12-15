@@ -70,7 +70,8 @@ public class MainActivity extends Activity {
     Model model;
     SpeechService vosk;
     boolean cmdOn = false, voskFailed = false;
-    static final String GRAMMAR = "[\"para\",\"pausa\",\"espera\",\"alto\",\"más despacio\",\"despacio\",\"más lento\",\"más rápido\",\"ritmo normal\",\"repite\",\"otra vez\",\"siguiente\",\"saltar\",\"sigue\",\"seguimos\",\"continúa\",\"listo\",\"ya estoy\",\"adelante\",\"vamos\",\"empezamos\",\"otra serie\",\"una más\",\"una serie más\",\"muy pesado\",\"demasiado pesado\",\"pesado\",\"no he podido\",\"no puedo\",\"imposible\",\"fácil\",\"muy fácil\",\"me duele\",\"molestia\",\"dolor\",\"no me gusta\",\"bien\",\"perfecto\",\"[unk]\"]";
+    String voskErr = "";
+    static final String GRAMMAR = "[\"para\",\"pausa\",\"espera\",\"alto\",\"más despacio\",\"despacio\",\"más lento\",\"más rápido\",\"ritmo normal\",\"repite\",\"otra vez\",\"siguiente\",\"saltar\",\"sigue\",\"seguimos\",\"continúa\",\"listo\",\"ya estoy\",\"adelante\",\"vamos\",\"empezamos\",\"otra serie\",\"una más\",\"una serie más\",\"muy pesado\",\"demasiado pesado\",\"pesado\",\"no he podido\",\"no puedo\",\"imposible\",\"fácil\",\"muy fácil\",\"me duele\",\"molestia\",\"dolor\",\"no me gusta\",\"bien\",\"perfecto\",\"justo\",\"mantenlo\",\"igual\",\"sube\",\"sube un poco\",\"aprieta más\",\"sube ya\",\"bájalo\",\"baja\",\"[unk]\"]";
 
     @Override
     protected void onCreate(Bundle b) {
@@ -132,8 +133,8 @@ public class MainActivity extends Activity {
         web.loadUrl(URL);
         try {
             LibVosk.setLogLevel(LogLevel.WARNINGS);
-            StorageService.unpack(this, "model-es", "model", m -> { model = m; if (cmdOn) startVosk(); }, e -> { voskFailed = true; });
-        } catch (Throwable t) { voskFailed = true; }
+            StorageService.unpack(this, "model-es", "model", m -> { model = m; if (cmdOn) startVosk(); }, e -> { voskFailed = true; voskErr = "modelo: " + e.getMessage(); });
+        } catch (Throwable t) { voskFailed = true; voskErr = "inicio: " + t; }
     }
 
     void startVosk() {
@@ -147,10 +148,10 @@ public class MainActivity extends Activity {
                 public void onPartialResult(String h) { }
                 public void onResult(String h) { deliver(h); }
                 public void onFinalResult(String h) { deliver(h); }
-                public void onError(Exception e) { stopVosk(); }
+                public void onError(Exception e) { voskErr = "audio: " + e.getMessage(); stopVosk(); js("window.__srEnd&&__srEnd()"); }
                 public void onTimeout() { }
             });
-        } catch (Exception e) { voskFailed = true; vosk = null; }
+        } catch (Exception e) { voskFailed = true; voskErr = "reconocedor: " + e.getMessage(); vosk = null; }
     }
 
     void stopVosk() {
@@ -167,7 +168,7 @@ public class MainActivity extends Activity {
                 for (int i = 0; i < w.length(); i++) {
                     JSONObject x = w.getJSONObject(i);
                     String wd = x.optString("word");
-                    if (x.optDouble("conf", 1) >= 0.8 && !"[unk]".equals(wd)) b.append(b.length() > 0 ? " " : "").append(wd);
+                    if (x.optDouble("conf", 1) >= 0.88 && !"[unk]".equals(wd)) b.append(b.length() > 0 ? " " : "").append(wd);
                 }
             }
             String t = b.toString().trim();
@@ -348,7 +349,8 @@ public class MainActivity extends Activity {
         }
         @JavascriptInterface public void listen(String lang, boolean interim, String mode) {
             runOnUiThread(() -> {
-                if ("cmd".equals(mode) && !voskFailed) {
+                if ("cmd".equals(mode) && voskFailed) { js("window.__srError&&__srError('service-not-allowed');window.__srEnd&&__srEnd()"); return; }
+                if ("cmd".equals(mode)) {
                     if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                         pendingLang = "cmd"; requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC); return;
                     }
@@ -382,5 +384,6 @@ public class MainActivity extends Activity {
             } catch (Exception e) { return false; }
         }
         @JavascriptInterface public String version() { return "apk"; }
+        @JavascriptInterface public String status() { return voskFailed ? "failed:" + voskErr : model == null ? "loading" : "vosk:ready"; }
     }
 }
