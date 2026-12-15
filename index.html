@@ -442,11 +442,11 @@ nav button{font-size:10.5px}
 .wk.cur{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc) inset}
 .wkh{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:8px;flex-wrap:wrap}
 .wkh b{font-size:14px}
-.wkrow{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.wkrow{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
 .wkday{display:flex;flex-direction:column;align-items:center;gap:1px;padding:5px 0 6px;border-radius:10px;background:var(--well);border:0;color:var(--ink);min-height:60px}
 .wkday .wd{font-size:10.5px;color:var(--muted);font-weight:600}
 .wkday .dn{font-size:16px;font-weight:700;font-variant-numeric:tabular-nums}
-.wkday .wt{font-size:9.5px;font-weight:700;line-height:1.1;text-align:center;color:var(--muted);padding:0 1px}
+.wkday .wt{white-space:pre-line;overflow-wrap:anywhere;font-size:9px;font-weight:700;line-height:1.1;text-align:center;color:var(--muted);padding:0 1px}
 .wkday.f{background:var(--acc);color:#fff}.wkday.f .wd,.wkday.f .wt{color:#fff}
 .wkday.r{background:var(--blue);color:#fff}.wkday.r .wd,.wkday.r .wt{color:#fff}
 .wkday.today{outline:2px solid var(--ink);outline-offset:-2px}
@@ -2369,7 +2369,7 @@ function renderProgreso(){
   if(S.length) app.append(dailyKgCard());
 
   // Constancia
-  app.append(chartCard("Constancia","12 semanas",heatmap(12),el("div",{class:"legend"},el("span",{style:"--c:var(--acc)"},"Fuerza"),el("span",{style:"--c:var(--blue-deep)"},"Carrera"),el("span",{style:"--c:color-mix(in srgb,var(--ink) 8%,transparent)"},"Descanso"))));
+  app.append(chartCard("Constancia","últimas 6 semanas",heatmap(6),el("div",{class:"legend"},el("span",{style:"--c:var(--acc)"},"Fuerza"),el("span",{style:"--c:var(--blue-deep)"},"Carrera"),el("span",{style:"--c:color-mix(in srgb,var(--ink) 8%,transparent)"},"Descanso"))));
 
   app.append(el("h2",null,"Semanas"),weeklyCard(weekStart()),weeklyCard(weekStart()-7*DAY));
 
@@ -3937,9 +3937,28 @@ monthCalendar=function(){
       el("button",{class:"gear","aria-label":"Mes siguiente",onclick:()=>nav(1)},"›")),
     wrap,el("div",{class:"small sub",style:"margin-top:8px;text-align:center"},"Toca un día para ver qué hiciste o apuntar algo."));
 };
+function weekBlock(w0,byDay,m){
+  const today=midnight(new Date()), days=[...Array(7)].map((_,i)=>{ const d=new Date(w0); d.setDate(w0.getDate()+i); return d; });
+  const k0=midnight(days[0]), k6=midnight(days[6]), cur=today>=k0&&today<=k6;
+  const W=days.flatMap(d=>byDay[midnight(d)]||[]), f=W.filter(h=>h.type==="fuerza"), c=W.filter(h=>h.type==="cardio"), kg=f.reduce((a,h)=>a+tonnage(h),0);
+  const d0=days[0], d6=days[6], lbl="Semana del "+d0.getDate()+(d0.getMonth()!==d6.getMonth()?" "+MESES[d0.getMonth()].slice(0,3):"")+" al "+d6.getDate()+" "+MESES[d6.getMonth()].slice(0,3);
+  const sum=k0>today?"":(f.length||c.length?[f.length?f.length+(f.length===1?" de fuerza":" de fuerza"):null,c.length?c.length+" de carrera":null,kg?fmt(Math.round(kg))+" kg":null].filter(Boolean).join(" · "):"Sin entrenar");
+  const row=el("div",{class:"wkrow"});
+  days.forEach(d=>{ const k=midnight(d), L=byDay[k]||[], out=m!=null&&d.getMonth()!==m, fz=L.find(h=>h.type==="fuerza"), cr=L.find(h=>h.type==="cardio");
+    const what=fz?shortTitle(fz):cr?(cr.mode==="andar"?"Andar":"Carrera"):"";
+    row.append(el("button",{class:"wkday"+(fz?" f":cr?" r":"")+(k===today?" today":"")+(k>today?" fut":"")+(out?" out":""),onclick:()=>daySheet(k)},
+      el("span",{class:"wd"},["L","M","X","J","V","S","D"][(d.getDay()+6)%7]),el("span",{class:"dn"},String(d.getDate())),el("span",{class:"wt"},what||(k<today&&!out?"·":"")))); });
+  return el("div",{class:"wk"+(cur?" cur":"")},el("div",{class:"wkh"},el("b",null,cur?"Esta semana":lbl),el("span",{class:"small sub"},sum)),row);
+}
+heatmap=function(weeks){
+  weeks=weeks||6; const byDay={}; state.history.forEach(h=>{ const k=midnight(h.date); (byDay[k]=byDay[k]||[]).push(h); });
+  const wrap=el("div",{class:"weeks",style:"margin-top:4px"}), ws=new Date(weekStart());
+  for(let i=0;i<weeks;i++){ const w=new Date(ws); w.setDate(ws.getDate()-7*i); wrap.append(weekBlock(w,byDay,null)); }
+  return wrap;
+};
 function shortTitle(h){ const g=new Set(h.ex.filter(e=>!e.skipped&&e.reps.length&&EX[e.id]).flatMap(e=>GRP(e.id)));
   const t=[]; if(g.has("Pecho")) t.push("Pecho"); if(g.has("Espalda")) t.push("Espalda"); if(g.has("Bíceps")||g.has("Tríceps")) t.push("Brazo"); if(g.has("Core")) t.push("Abdo");
-  if(!t.length&&[...g].some(x=>REGION[x]==="Pierna")) t.push("Pierna"); return t.slice(0,2).join("·")||"Fuerza"; }
+  if(!t.length&&[...g].some(x=>REGION[x]==="Pierna")) t.push("Pierna"); return t.slice(0,2).join("\n")||"Fuerza"; }
 
 /* ---------- Sesión a medida ---------- */
 const PICKGROUPS=[["Abdomen",id=>regionOf(id)==="Core"],["Pecho",id=>GRP(id)[0]==="Pecho"],["Espalda",id=>GRP(id)[0]==="Espalda"||regionOf(id)==="Tirón"&&GRP(id)[0]!=="Bíceps"],["Hombro",id=>GRP(id)[0]==="Hombro"],["Brazos",id=>["Bíceps","Tríceps","Brazo"].includes(GRP(id)[0])],["Pierna",id=>regionOf(id)==="Pierna"]];
