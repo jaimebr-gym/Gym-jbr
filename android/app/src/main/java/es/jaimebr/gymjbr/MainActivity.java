@@ -32,6 +32,9 @@ import android.widget.Toast;
 
 import android.media.AudioFormat;
 import android.media.AudioTrack;
+import android.media.AudioRecord;
+import android.media.MediaRecorder;
+import android.media.AudioDeviceInfo;
 import org.vosk.LibVosk;
 import org.vosk.LogLevel;
 import org.vosk.Model;
@@ -137,25 +140,42 @@ public class MainActivity extends Activity {
         } catch (Throwable t) { voskFailed = true; voskErr = "inicio: " + t; }
     }
 
+    volatile boolean recRun = false;
+    Thread recThread;
+    String micName = "";
+
     void startVosk() {
-        if (model == null) return;
-        if (vosk != null) return;
-        try {
-            Recognizer r = new Recognizer(model, 16000.0f, GRAMMAR);
-            r.setWords(true);
-            vosk = new SpeechService(r, 16000.0f);
-            vosk.startListening(new org.vosk.android.RecognitionListener() {
-                public void onPartialResult(String h) { }
-                public void onResult(String h) { deliver(h); }
-                public void onFinalResult(String h) { deliver(h); }
-                public void onError(Exception e) { voskErr = "audio: " + e.getMessage(); stopVosk(); js("window.__srEnd&&__srEnd()"); }
-                public void onTimeout() { }
-            });
-        } catch (Exception e) { voskFailed = true; voskErr = "reconocedor: " + e.getMessage(); vosk = null; }
+        if (model == null || recThread != null) return;
+        recRun = true;
+        recThread = new Thread(() -> {
+            AudioRecord ar = null; Recognizer r = null;
+            try {
+                r = new Recognizer(model, 16000.0f, GRAMMAR);
+                r.setWords(true);
+                int bs = Math.max(AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT), 8192);
+                ar = new AudioRecord(MediaRecorder.AudioSource.MIC, 16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bs);
+                for (AudioDeviceInfo d : am.getDevices(AudioManager.GET_DEVICES_INPUTS)) {
+                    if (d.getType() == AudioDeviceInfo.TYPE_BUILTIN_MIC) { ar.setPreferredDevice(d); micName = "micrófono del móvil"; break; }
+                }
+                ar.startRecording();
+                short[] buf = new short[bs / 2];
+                while (recRun) {
+                    int n = ar.read(buf, 0, buf.length);
+                    if (n > 0 && r.acceptWaveForm(buf, n)) deliver(r.getResult());
+                }
+            } catch (Throwable e) {
+                voskErr = "audio: " + e.getMessage();
+            } finally {
+                try { if (ar != null) { ar.stop(); ar.release(); } } catch (Exception e) { }
+                try { if (r != null) r.close(); } catch (Exception e) { }
+            }
+        });
+        recThread.start();
     }
 
     void stopVosk() {
-        if (vosk != null) { try { vosk.stop(); vosk.shutdown(); } catch (Exception e) { } vosk = null; }
+        recRun = false;
+        recThread = null;
     }
 
     void deliver(String json) {
@@ -384,6 +404,6 @@ public class MainActivity extends Activity {
             } catch (Exception e) { return false; }
         }
         @JavascriptInterface public String version() { return "apk"; }
-        @JavascriptInterface public String status() { return voskFailed ? "failed:" + voskErr : model == null ? "loading" : "vosk:ready"; }
+        @JavascriptInterface public String status() { return voskFailed ? "failed:" + voskErr : model == null ? "loading" : "vosk:ready" + (voskErr.length() > 0 ? " (" + voskErr + ")" : "") + (micName.length() > 0 ? " · " + micName : ""); }
     }
 }
