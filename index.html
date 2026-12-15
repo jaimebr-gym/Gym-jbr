@@ -1388,7 +1388,7 @@ async function finishStrength(){
   const prs=ids.filter(id=>{ const e=draft.entries[id]; if(e.skipped) return false; const reps=e.reps.filter(r=>r>0); const prev=bestBefore(id,nH); return prev>0&&e1rm(id,e.load,reps)>prev*1.001; });
   const prevSame=[...state.history].reverse().find(h=>h.type==="fuerza"&&h.day===day);
   state.history.push({type:"fuerza",date:sessionDate(draft.startedAt),dfix:1,min:sessionMin(draft.startedAt),planEst:draft.planEst||null,day,readiness,ck:draft.ck||null,cool:!!draft.cool,phase:phaseOf(idx),deload:phaseOf(idx)==="deload",warm:WARMUP.every((w,i)=>draft.warm[i]),finisher:!!draft.finisher,
-    ex:ids.map(id=>{ const e=draft.entries[id]; return {id,load:e.load,kg:colKg(e.load),reps:e.skipped?[]:e.reps.filter(r=>r>0),skipped:!!e.skipped,rpe:e.rpe||null,fb:e.fb||null,note:e.note||null,drop:!!e.drop,mode:e.mode||null}; })});
+    ex:ids.map(id=>{ const e=draft.entries[id]; return {id,load:e.lbase||e.load,kg:colKg(e.lbase||e.load),reps:e.skipped?[]:e.reps.filter(r=>r>0),skipped:!!e.skipped,rpe:e.rpe||null,fb:e.fb||null,note:e.note||null,drop:!!e.drop,mode:e.mode||null}; })});
   results.forEach(r=>{ if(r.kind!=="skip") state.ex[r.id]={load:r.load,fails:r.fails}; });
   state.next=nextDay(day);
   const nidx=strength().length;
@@ -3481,7 +3481,7 @@ planSession=function(min,avoid){
   const fits=b=>b&&exMinutes(b[0],idx)<=budget+1;
   /* núcleo: abdominal y lateral primero, luego pecho y espalda */
   let b=best(isAbs); if(fits(b)) take(b[0]);
-  if(min>=45){ b=best(isObl); if(fits(b)) take(b[0]); }
+  if(min>=30){ b=best(isObl); if(fits(b)) take(b[0]); }
   b=best(id=>GRP(id).includes("Pecho")); if(fits(b)) take(b[0]);
   b=best(id=>GRP(id)[0]==="Espalda"); if(fits(b)) take(b[0]);
   b=best(id=>GRP(id)[0]==="Tríceps"); if(fits(b)) take(b[0]);
@@ -3812,7 +3812,8 @@ Object.assign(FBTXT,{justo:"la última vez ibas justo, así que mantenemos el pe
 const _evaluateV8=evaluate;
 evaluate=function(id,entry,readiness,idx){
   const cur=state.ex[id]||{}; state.exTop=state.exTop||{};
-  if(entry.mode==="ladder"&&!entry.skipped&&(entry.reps||[]).length&&!["imposible","pesado","molestia","facil"].includes(entry.fb)) return {id,kind:"hold",load:entry.load,fails:cur.fails||0};
+  if(entry.mode==="ladder"&&entry.lbase!=null) entry=Object.assign({},entry,{load:entry.lbase});
+  if(entry.mode==="ladder"&&!entry.skipped&&(entry.reps||[]).length&&!["imposible","pesado","molestia","facil"].includes(entry.fb)) return {id,kind:"hold",load:entry.lbase||entry.load,fails:cur.fails||0};
   const r=_evaluateV8(id,entry,readiness,idx);
   if(r.kind==="up"&&entry.fb!=="facil"){
     if(entry.fb==="justo") return {id,kind:"hold",load:entry.load,fails:0};
@@ -3826,9 +3827,10 @@ evaluate=function(id,entry,readiness,idx){
 
 /* ---------- Modos: normal, escalera 3-6-9, descendente ---------- */
 const MODES=[["normal","Normal"],["ladder","Escalera 3-6-9"],["drop","Descendente"]];
+const ladderLoad=(e,k)=>Math.max(1,Math.min(PLATES,(e.lbase||e.load)+1-k));
 const modeName=m=>(MODES.find(x=>x[0]===m)||MODES[0])[1];
 function modeOf(e){ return e?(e.mode==="ladder"?"ladder":e.drop?"drop":"normal"):"normal"; }
-function setMode(e,id,m){ e.mode=m==="normal"?null:m; e.drop=m==="drop"&&dropOK(id)&&e.load>=2; if(m==="drop"&&!e.drop) e.mode=null; }
+function setMode(e,id,m){ if(e.lbase!=null){ e.load=e.lbase; } delete e.lbase; delete e.lexp; e.mode=m==="normal"?null:m; e.drop=m==="drop"&&dropOK(id)&&e.load>=2; if(m==="drop"&&!e.drop) e.mode=null; }
 const _newEntryV8=newEntry;
 newEntry=function(id,ck,ph){ const e=_newEntryV8(id,ck,ph), m=state.plan&&state.plan.modes&&state.plan.modes[id]; if(m&&ph!=="deload") setMode(e,id,m); return e; };
 const _setsForV8=setsFor;
@@ -3836,13 +3838,13 @@ setsFor=function(id,readiness,idx){ const e=draft&&draft.entries&&draft.entries[
 const _targetsV8=targets;
 targets=function(id,load,nSets,lo,hi){ const e=draft&&draft.entries&&draft.entries[id]; if(e&&e.mode==="ladder") return Array.from({length:nSets},(_,k)=>3*(k+1)); return _targetsV8(id,load,nSets,lo,hi); };
 const _restForV8=restFor;
-restFor=function(id){ const e=draft&&draft.entries&&draft.entries[id]; if(e&&e.mode==="ladder") return 30; return _restForV8(id); };
+restFor=function(id){ const e=draft&&draft.entries&&draft.entries[id]; if(e&&e.mode==="ladder") return 15; return _restForV8(id); };
 function modeSheet(id,onPick){
   const sh=openSheet(), ex=EX[id], cur=draft&&draft.entries&&draft.entries[id]?modeOf(draft.entries[id]):((state.plan&&state.plan.modes&&state.plan.modes[id])||"normal");
   sh.append(el("h2",null,"Cómo hacer "+ex.n.toLowerCase()),
     el("div",{class:"card",style:"margin-top:10px"},
       el("div",null,el("b",null,"Normal. "),el("span",{class:"sub"},"Las series de siempre, con su descanso.")),el("div",{class:"gap"}),
-      el("div",null,el("b",null,"Escalera 3-6-9. "),el("span",{class:"sub"},"Tres series cortas que suben: 3, 6 y 9 repeticiones con el mismo peso, a buen ritmo y solo 30 segundos de descanso. Engancha cuando te cuesta concentrarte en los descansos.")),el("div",{class:"gap"}),
+      el("div",null,el("b",null,"Escalera 3-6-9. "),el("span",{class:"sub"},"Siempre a tope y bajando peso: 3 repeticiones con una placa más de lo habitual, 15 segundos, 6 con tu peso de siempre, 15 segundos, y 9 con una placa menos. Mucho trabajo en poco tiempo.")),el("div",{class:"gap"}),
       el("div",null,el("b",null,"Descendente. "),el("span",{class:"sub"},"Hasta el fallo, bajas una placa sin descansar y sigues. Solo en ejercicios de aislamiento."))),
     seg(MODES.filter(m=>m[0]!=="drop"||dropOK(id)),cur,k=>{ closeSheet(); onPick(k); },"c3"));
 }
@@ -3868,15 +3870,18 @@ function liveBox(id){
 /* ---------- Pantalla de serie: progreso y modo ---------- */
 const _enterSetV8=enterSet;
 enterSet=function(announce){
+  { const id0=draft.ids[C.i], e0=draft.entries[id0];
+    if(e0&&e0.mode==="ladder"){ if(e0.lbase==null) e0.lbase=e0.load; else if(e0.lexp!=null&&e0.load!==e0.lexp) e0.lbase+=e0.load-e0.lexp; e0.load=ladderLoad(e0,C.k); e0.lexp=e0.load; saveDraft(); } }
   _enterSetV8(announce);
   const id=draft.ids[C.i], e=draft.entries[id], body=coachEl.querySelector(".cbody"); if(!body) return;
   const lb=liveBox(id), anchor=body.querySelector(".pill")?body.querySelector(".pill").parentNode:null;
   if(anchor) anchor.after(lb.box); else body.prepend(lb.box);
   coachEl.addEventListener("click",()=>setTimeout(lb.draw,30));
-  if(C.k===0){ const mb=el("button",{class:"chip",style:"margin:6px auto 0;display:block",onclick:()=>modeSheet(id,k=>{ setMode(e,id,k); saveDraft(); say(k==="ladder"?"Escalera: 3, 6 y 9 repeticiones, con poco descanso. A tope.":k==="drop"?"Serie descendente.":"Series normales.",true); enterSet(false); })},"Modo: "+modeName(modeOf(e))+" ▾");
+  if(C.k===0){ const mb=el("button",{class:"chip",style:"margin:6px auto 0;display:block",onclick:()=>modeSheet(id,k=>{ setMode(e,id,k); saveDraft(); say(k==="ladder"?"Escalera: 3 repeticiones pesadas, luego 6 y 9 bajando una placa cada vez. Siempre a tope.":k==="drop"?"Serie descendente.":"Series normales.",true); enterSet(false); })},"Modo: "+modeName(modeOf(e))+" ▾");
     lb.box.after(mb); }
-  else if(e.mode==="ladder") lb.box.after(el("div",{class:"matbox",style:"text-align:center"},el("b",null,"Escalera · peldaño "+(C.k+1)+": "+3*(C.k+1)+" repeticiones")));
-  if(C.k===0&&e.mode==="ladder"&&C.lastSetup) C.lastSetup.splice(1,0,"Hoy en escalera: 3, 6 y 9 repeticiones con el mismo peso y solo 30 segundos entre peldaños.");
+  if(e.mode==="ladder") lb.box.after(el("div",{class:"matbox",style:"text-align:center"},el("b",null,"Escalera · peldaño "+(C.k+1)+": "+3*(C.k+1)+" repeticiones con el selector en "+colStr(e.load)),el("div",{class:"small sub"},"A tope. Después, 15 segundos y bajas una placa.")));
+  if(C.k===0&&e.mode==="ladder"&&C.lastSetup) C.lastSetup.splice(1,0,"Hoy en escalera: empiezas con una placa más, 3 repeticiones a tope; luego 6 y 9 bajando una placa cada vez, con solo 15 segundos entre medias.");
+  if(C.k>0&&e.mode==="ladder") say("Selector en "+colKg(e.load)+" kilos. "+3*(C.k+1)+" repeticiones, a tope.",true);
 };
 
 /* ---------- Un lado y luego el otro: 3 segundos para cambiar ---------- */
@@ -3963,7 +3968,7 @@ swapSheet=function(id,onDone){
   const P=state.plan; P.modes=P.modes||{};
   const h=sheet.querySelector("h2"); if(!h) return;
   h.after(el("h3",null,"Cómo hacerlo hoy"),seg(MODES.filter(m=>m[0]!=="drop"||dropOK(id)),P.modes[id]||"normal",k=>{ if(k==="normal") delete P.modes[id]; else P.modes[id]=k; P.edited=1; lsSet(LS_KEY,state); save(); closeSheet(); render(); },"c3"),
-    el("div",{class:"hint"},"Escalera: 3, 6 y 9 repeticiones con 30 s de descanso. Descendente: hasta el fallo y bajas una placa."),el("h3",null,"Cambiarlo por otro"));
+    el("div",{class:"hint"},"Escalera: 3 pesadas, 6 y 9 bajando una placa cada vez, con 15 s de descanso. Descendente: hasta el fallo y bajas una placa sin descansar."),el("h3",null,"Cambiarlo por otro"));
 };
 
 /* ---------- Hoy: dónde estás, elegir tú, botones claros ---------- */
